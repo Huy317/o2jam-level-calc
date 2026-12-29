@@ -1,8 +1,8 @@
 """
-Build the lossless v2 O2Jam 7K event dataset from raw .ojn and .osu files.
+Build the lossless v3 O2Jam 7K event dataset from raw .ojn and .osu files.
 Outputs (gitignored):
-  - data/v2_dataset.npz
-  - data/v2_metadata.json
+  - data/v3_dataset.npz
+  - data/v3_metadata.json
 """
 
 from collections import Counter
@@ -62,15 +62,15 @@ PRIVATE_SERVER_DIRS = {
 }
 
 OUTPUT_DIR = os.path.join(REPO_ROOT, "data")
-OUTPUT_NPZ = os.path.join(OUTPUT_DIR, "v2_dataset.npz")
-OUTPUT_META = os.path.join(OUTPUT_DIR, "v2_metadata.json")
+OUTPUT_NPZ = os.path.join(OUTPUT_DIR, "v3_dataset.npz")
+OUTPUT_META = os.path.join(OUTPUT_DIR, "v3_metadata.json")
 N_FOLDS = 5
 SEED = 42
 
 
 def main():
     t0 = time.time()
-    print("=== Build v2 Lossless Event Dataset ===")
+    print("=== Build v3 Lossless Event Dataset ===")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     all_charts = []

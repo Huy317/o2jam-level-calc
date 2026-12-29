@@ -18,7 +18,7 @@ from o2calc.baseline import extract_summary_features
 from o2calc.events import mirror_ev_feat_np, notes_to_events
 from o2calc.parser import PRIORITY_DMJAM, PRIORITY_O2EZ, PRIORITY_PRIVATE
 
-DATASET_PATH = os.path.join(REPO_ROOT, "data", "v2_dataset.npz")
+DATASET_PATH = os.path.join(REPO_ROOT, "data", "v3_dataset.npz")
 
 
 def print_metrics(label, preds, targets):

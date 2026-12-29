@@ -1,5 +1,5 @@
 """
-Phase 3: Train Two-Stage Event Neural Model (v2) with 5-fold song-grouped CV,
+Phase 3: Train Two-Stage Event Neural Model (v3) with 5-fold song-grouped CV,
 evaluate rate monotonicity, optionally distill the 5-fold ensemble, and export ONNX.
 """
 
@@ -31,31 +31,31 @@ from o2calc.train import (
     EventDataset,
     export_symmetric_onnx,
     LengthBucketSampler,
-    load_v2_dataset,
+    load_dataset,
     pad_events,
     predict_loader,
     print_tier_breakdown,
     train_single_run,
 )
 
-DATASET_PATH = os.path.join(REPO_ROOT, "data", "v2_dataset.npz")
+DATASET_PATH = os.path.join(REPO_ROOT, "data", "v3_dataset.npz")
 CKPT_DIR = os.path.join(REPO_ROOT, "data", "checkpoints")
-OOF_PATH = os.path.join(REPO_ROOT, "data", "v2_oof.npz")
-STUDENT_CKPT = os.path.join(CKPT_DIR, "student_v2.pt")
-ONNX_OUT = os.path.join(REPO_ROOT, "data", "model_v2.onnx")
+OOF_PATH = os.path.join(REPO_ROOT, "data", "v3_oof.npz")
+STUDENT_CKPT = os.path.join(CKPT_DIR, "student_v3.pt")
+ONNX_OUT = os.path.join(REPO_ROOT, "data", "model_v3.onnx")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--folds", nargs="*", type=int, default=[0], help="Fold indices to train (0..4)")
     parser.add_argument("--epochs", type=int, default=NUM_EPOCHS)
-    parser.add_argument("--distill", action="store_true", help="Distill 5-fold ensemble into data/model_v2.onnx")
+    parser.add_argument("--distill", action="store_true", help="Distill 5-fold ensemble into data/model_v3.onnx")
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== Train O2Jam v2 Event Net on {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===")
+    print(f"=== Train O2Jam v3 Event Net on {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===")
 
-    ds = load_v2_dataset(DATASET_PATH)
+    ds = load_dataset(DATASET_PATH)
     cache, lengths = build_event_cache(ds)
     folds = ds["folds"]
     n_charts = len(ds["levels"])

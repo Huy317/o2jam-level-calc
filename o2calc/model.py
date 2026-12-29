@@ -1,5 +1,5 @@
 """
-Two-Stage Event-Based Neural Model for O2Jam 7K Difficulty Prediction (v2).
+Two-Stage Event-Based Neural Model for O2Jam 7K Difficulty Prediction (v3).
 
 Stage 1: Masked dilated 1D ResNet over exact 1ms note/LN-release events.
 Bridge:  Exact scatter_add projection into real-time 0.5-second bins.

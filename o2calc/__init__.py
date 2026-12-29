@@ -1,4 +1,4 @@
-"""Shared O2Jam 7K v2 parsing, event extraction, modeling, and training utilities."""
+"""Shared O2Jam 7K v3 parsing, event extraction, modeling, and training utilities."""
 
 from .parser import (
     PRIORITY_DMJAM,

@@ -1,8 +1,8 @@
-# O2Jam 7K Level Predictor (v2 Guide)
+# O2Jam 7K Level Predictor (v3 Guide)
 
-Single technical reference for the **v2 event-based model** on branch `v2-overhaul`. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
+Single technical reference for the **v3 event-based model** on branch `v3-overhaul`. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
 
-> **Current rollout state:** `extension/o2jam_level_predictor/`, root `model.onnx`, `data/o2jam_dataset.npz`, `data/dataset_metadata.json`, and `README.md` still hold **v5** so the existing tosu overlay stays working until the overlay upgrade phase.
+> **Current rollout state:** `extension/o2jam_level_predictor/`, root `model.onnx`, `data/o2jam_dataset.npz`, `data/dataset_metadata.json`, and `README.md` still hold the **Previous Release (20ms grid / legacy v5)** so the existing tosu overlay stays working until the overlay upgrade phase.
 
 ---
 
@@ -16,7 +16,7 @@ o2calc/
   model.py         # Two-stage event net + ChannelLayerNorm1d + ServerCalibrationAdapter
   train.py         # 5-fold training, monotonicity check, distillation, ONNX opset-16 export
 scripts/
-  build_dataset.py # Scans raw chart dirs -> data/v2_dataset.npz & data/v2_metadata.json
+  build_dataset.py # Scans raw chart dirs -> data/v3_dataset.npz & data/v3_metadata.json
   baseline.py      # Verifies mirror symmetry & runs 5-fold HistGBR sanity baseline
   train.py         # Trains folds (--folds 0 1 2 3 4) & distills ONNX (--folds --distill)
   eval.py          # Full 5-fold OOF metrics (sources, tiers, duration, LN ratio, outliers)
@@ -31,9 +31,9 @@ private/           # Gitignored local setup notes & paths
 python scripts/build_dataset.py                  # Needs OSU_SONGS_DIR, NSJAM_DIR, PRIVATE_SERVER_DIR
 python scripts/baseline.py                       # Symmetry check + 5-fold HistGBR sanity benchmark
 python scripts/train.py --folds 0                # Train Fold 0 gate (with b=1 vs padded invariance check)
-python scripts/train.py --folds 1 2 3 4          # Train remaining folds -> data/v2_oof.npz
+python scripts/train.py --folds 1 2 3 4          # Train remaining folds -> data/v3_oof.npz
 python scripts/eval.py                           # Full 5-fold OOF report
-python scripts/train.py --folds --distill        # Distill 5-fold ensemble -> data/model_v2.onnx
+python scripts/train.py --folds --distill        # Distill 5-fold ensemble -> data/model_v3.onnx
 python scripts/predict.py "chart.osu" --rate 1.5 # Predict any 7K .osu at custom playback rate
 ```
 
@@ -56,11 +56,11 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 - **CV splitting:** 5-fold `StratifiedGroupKFold` grouped by `song_key` (0 song overlap across folds) and stratified by 10-level bins.
 - **SV / gimmicks:** Explicitly out of scope. Focus is pure mechanical and reading difficulty.
 - **Known human noise (`anmitsu` / `manip`):** Extremely fast sweep/grace patterns (e.g., `Chronos no Mori` with 1,071 sub-20ms LNs, formerly Lv. 139 before being cheesed down to Lv. 85) are accepted as irreducible label variance rather than hacked away.
-- **Current v2 dataset (`data/v2_dataset.npz`, 44.04 MB, gitignored):** **4,191** unique charts (`Private: 2,349`, `NSJAM: 1,274`, `DMJAM: 166`, `O2EZ: 402`), **13.86M** notes, **7.39M** LNs, **2.15M** short LNs (`<80 ms`).
+- **Current v3 dataset (`data/v3_dataset.npz`, 44.04 MB, gitignored):** **4,191** unique charts (`Private: 2,349`, `NSJAM: 1,274`, `DMJAM: 166`, `O2EZ: 402`), **13.86M** notes, **7.39M** LNs, **2.15M** short LNs (`<80 ms`).
 
 ---
 
-## 3. Model v2 Architecture & Critical Invariants
+## 3. Model v3 Architecture & Critical Invariants
 
 - **Lossless event input (`o2calc/events.py`):**
   - Scales exact floating-point timestamps by `1 / rate` and groups into unique **1 ms** events (`avg 1,809`, `max 10,290` events/chart; zero 20ms snapping, zero 500s truncation).
@@ -79,7 +79,7 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 ### Critical Invariants (Never Break These)
 1. **Never normalize across padded sequence length.** Earlier `GroupNorm` caused a **~4.85 level average shift** (up to 60 levels) between batched `b=16` validation and unpadded `b=1` live inference. Always use `ChannelLayerNorm1d` (per-timestep channel axis only) and multiply by `mask` after every norm/activation.
 2. **Full-window masking (`den >= 0.99`) in `_masked_window_max`.** Partial boundary windows produce tail mismatches between padded and unpadded lengths. With `ChannelLayerNorm1d` + `den >= 0.99`, exact fp32 padding difference is **`0.000e+00`** (tested `7.63e-06` on real Fold 0 charts).
-3. **ONNX opset-16 compatibility.** Use constant `torch.index_select` (not `.flip`) for lane mirroring and softmax weighting (not dynamic `TopK`) so `model_v2.onnx` stays compatible with bundled `ort.min.js 1.21.0`.
+3. **ONNX opset-16 compatibility.** Use constant `torch.index_select` (not `.flip`) for lane mirroring and softmax weighting (not dynamic `TopK`) so `model_v3.onnx` stays compatible with bundled `ort.min.js 1.21.0`.
 
 ---
 
@@ -93,17 +93,17 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 | **Private Only (`priority 0`)** | 2,349 | **4.78** | **7.10** | **0.9822** | **3.17** | **10.72** |
 | **All Charts (incl. O2EZ)** | 4,191 | **4.81** | **7.03** | **0.9823** | **3.29** | **10.58** |
 
-*Comparison context:* v5 scored **5.19** Canonical MAE / **7.70** RMSE / `R=0.9785` / P50 **3.57** / P90 **11.17** on its single 15% split (`n=613`, ~5% title overlap). `b=1` fp32 vs `b=16` AMP OOF difference across all 4,191 charts: mean **`0.015`**, P90 **`0.032`**, max **`0.111`** levels.
+*Comparison context:* Previous Release (20ms grid / legacy v5) scored **5.19** Canonical MAE / **7.70** RMSE / `R=0.9785` / P50 **3.57** / P90 **11.17** on its single 15% split (`n=613`, ~5% title overlap). `b=1` fp32 vs `b=16` AMP OOF difference across all 4,191 charts: mean **`0.015`**, P90 **`0.032`**, max **`0.111`** levels.
 
-### Apples-to-Apples on Exact Same Held-Out v5 Val Charts
+### Apples-to-Apples on Exact Same Held-Out Previous Release Val Charts
 | Subset | Model | MAE | RMSE | P50 | P90 | $R$ |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Canonical (`n=236`) | v5 | 4.99 | **7.03** | 3.43 | 11.24 | **0.9828** |
-| Canonical (`n=236`) | **v2 (`b=1` OOF)** | **4.86** | 7.31 | **3.21** | **10.21** | 0.9812 |
-| Private (`n=119`) | v5 | 4.79 | **6.51** | 3.54 | 10.89 | **0.9846** |
-| Private (`n=119`) | **v2 (`b=1` OOF)** | **4.60** | 6.53 | **2.98** | **10.29** | 0.9842 |
+| Canonical (`n=236`) | Previous Release (20ms grid / legacy v5) | 4.99 | **7.03** | 3.43 | 11.24 | **0.9828** |
+| Canonical (`n=236`) | **v3 (`b=1` OOF)** | **4.86** | 7.31 | **3.21** | **10.21** | 0.9812 |
+| Private (`n=119`) | Previous Release (20ms grid / legacy v5) | 4.79 | **6.51** | 3.54 | 10.89 | **0.9846** |
+| Private (`n=119`) | **v3 (`b=1` OOF)** | **4.60** | 6.53 | **2.98** | **10.29** | 0.9842 |
 
-*(v2 wins strictly on 126/236 = 53.4% of matched charts; the +0.28 RMSE gap on `n=236` comes from a single `prio=2` chart, `[Azer]Grieg - Piano Concerto` Lv. 151, `Δsq = +1430`.)*
+*(v3 wins strictly on 126/236 = 53.4% of matched charts; the +0.28 RMSE gap on `n=236` comes from a single `prio=2` chart, `[Azer]Grieg - Piano Concerto` Lv. 151, `Δsq = +1430`.)*
 
 ### Canonical 5-Fold OOF Breakdowns
 - **By tier (`MAE` / `Bias`):** Lv. 1–20 **`2.28`** (`+1.73`), Lv. 20–45 **`3.55`** (`+1.23`), Lv. 45–70 **`3.86`** (`+0.51`), Lv. 70–95 **`3.63`** (`+0.34`), Lv. 95–120 **`7.72`** (`+0.50`), Lv. 120–150 **`9.40`** (`-2.83`), Lv. 150–185 **`6.11`** (`-3.03`).
@@ -111,7 +111,7 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 - **By duration (`MAE` / `Bias`):** Short `<90s` **`5.25`** (`+2.95`), Medium `90–150s` **`5.05`** (`+0.83`), Long `150–240s` **`4.30`** (`-0.83`), Marathon `≥240s` **`4.67`** (`-2.13`).
 - **Notable charts (unpadded `b=1` OOF):** `POSSESSION` (Lv. 137) → **`117.7`** (`-19.3`); `Oshama Scramble! (Cranky Remix)` (Lv. 148) → **`138.5`** (`-9.5`); `Chronos no Mori` (Lv. 85 manip, old Lv. 139) → **`127.5`**.
 
-### Distilled ONNX Artifact (`data/model_v2.onnx`, gitignored)
+### Distilled ONNX Artifact (`data/model_v3.onnx`, gitignored)
 - **Size:** `6.19 MB` (symmetric dual-pass opset 16)
 - **Student vs. 5-fold ensemble (`n=4,191`):** MAE diff `0.882`, **`R = 0.99946`**, P90 diff `1.858`
 - **PyTorch-vs-ONNX parity:** `max_diff = 3.05e-05`
@@ -124,5 +124,5 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 ## 5. Known Limitations & Next Phases
 - **Lv. 95–150 variance:** Still the hardest tier (MAE `7.7–9.4`), driven by denser subjective ratings, sparse consensus, and boss-ending charts (e.g., `POSSESSION`) where overall averaging pulls down short extreme walls.
 - **Manipulation / `anmitsu`:** Cheeseable patterns like `Chronos no Mori` remain intentionally unmodeled.
-- **Browser WASM speed:** Symmetric dual-pass CPU inference averages ~45 ms; benchmark inside `onnxruntime-web` before replacing v5 in the tosu overlay.
-- **Next:** Upgrade tosu overlay JS parser & runtime for v2, then build the local Tosu-backed user-rating tool (`data/user_ratings/` + per-rater calibration).
+- **Browser WASM speed:** Symmetric dual-pass CPU inference averages ~45 ms; benchmark inside `onnxruntime-web` before replacing the Previous Release in the tosu overlay.
+- **Next:** Upgrade tosu overlay JS parser & runtime for v3, then build the local Tosu-backed user-rating tool (`data/user_ratings/` + per-rater calibration).

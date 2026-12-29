@@ -1,5 +1,5 @@
 """
-Evaluate 5-fold OOF predictions (data/v2_oof.npz) across sources, tiers,
+Evaluate 5-fold OOF predictions (data/v3_oof.npz) across sources, tiers,
 durations, LN ratios, top outliers, and rate monotonicity.
 """
 
@@ -18,11 +18,11 @@ sys.path.insert(0, REPO_ROOT)
 
 from o2calc.model import O2JamEventNet
 from o2calc.parser import PRIORITY_DMJAM, PRIORITY_LABELS, PRIORITY_PRIVATE
-from o2calc.train import check_rate_monotonicity, compute_metrics, load_v2_dataset, print_tier_breakdown
+from o2calc.train import check_rate_monotonicity, compute_metrics, load_dataset, print_tier_breakdown
 
-DATASET_PATH = os.path.join(REPO_ROOT, "data", "v2_dataset.npz")
-META_PATH = os.path.join(REPO_ROOT, "data", "v2_metadata.json")
-OOF_PATH = os.path.join(REPO_ROOT, "data", "v2_oof.npz")
+DATASET_PATH = os.path.join(REPO_ROOT, "data", "v3_dataset.npz")
+META_PATH = os.path.join(REPO_ROOT, "data", "v3_metadata.json")
+OOF_PATH = os.path.join(REPO_ROOT, "data", "v3_oof.npz")
 CKPT_DIR = os.path.join(REPO_ROOT, "data", "checkpoints")
 
 
@@ -32,7 +32,7 @@ def fmt_row(label, preds, targets):
 
 
 def main():
-    ds = load_v2_dataset(DATASET_PATH)
+    ds = load_dataset(DATASET_PATH)
     with open(META_PATH, "r", encoding="utf-8") as f:
         meta = json.load(f)
     oof_data = np.load(OOF_PATH)
@@ -45,7 +45,7 @@ def main():
     durs_s = ds["durations"] / 1000.0
     ln_ratio = np.array([m["ln_count"] / max(1, m["note_count"]) for m in meta], dtype=np.float32)
 
-    print(f"=== v2 OOF Evaluation (completed folds: {done_folds}, charts: {valid.sum()}/{len(targets)}) ===")
+    print(f"=== v3 OOF Evaluation (completed folds: {done_folds}, charts: {valid.sum()}/{len(targets)}) ===")
     m_canon = valid & (prios <= PRIORITY_DMJAM)
     m_priv = valid & (prios == PRIORITY_PRIVATE)
 
@@ -98,7 +98,7 @@ def main():
         print(f"  Act={targets[i]:3.0f} Pred={preds[i]:5.1f} Err={err:+6.1f} LN={ln_ratio[i]*100:4.0f}% Dur={durs_s[i]:5.1f}s Prio={prios[i]} | {ver:<22s} | {tit}")
 
     # Rate monotonicity check across student or fold 0
-    ckpt_path = os.path.join(CKPT_DIR, "student_v2.pt")
+    ckpt_path = os.path.join(CKPT_DIR, "student_v3.pt")
     if not os.path.exists(ckpt_path):
         ckpt_path = os.path.join(CKPT_DIR, "fold_0.pt")
     if os.path.exists(ckpt_path):

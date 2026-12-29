@@ -1,4 +1,4 @@
-"""Training, evaluation, monotonicity checking, and ONNX export helpers for v2."""
+"""Training, evaluation, monotonicity checking, and ONNX export helpers for v3."""
 
 import os
 import random
@@ -28,7 +28,7 @@ def set_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def load_v2_dataset(npz_path):
+def load_dataset(npz_path):
     data = np.load(npz_path)
     return {
         "note_starts": data["note_starts"],
@@ -149,7 +149,7 @@ def compute_strain_summary(s_bin, act_mask):
     return 0.50 * s_mean + 0.35 * s_top30 + 0.15 * s_max
 
 
-def compute_loss_v2(
+def compute_loss(
     pred_canon,
     pred_srv,
     y,
@@ -367,7 +367,7 @@ def train_single_run(
                     mono_base = pred_canon[pos_t.to(device)]
                     mono_fast, _, _ = model(f_feat, f_bidx, f_em, f_bm)
 
-                loss = compute_loss_v2(
+                loss = compute_loss(
                     pred_canon,
                     pred_srv,
                     y,

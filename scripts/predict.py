@@ -1,6 +1,6 @@
 """
-CLI O2Jam 7K Level Predictor (v2 Event Model).
-Predicts the O2Jam difficulty level of any 7K .osu file using data/model_v2.onnx.
+CLI O2Jam 7K Level Predictor (v3 Event Model).
+Predicts the O2Jam difficulty level of any 7K .osu file using data/model_v3.onnx.
 
 Usage:
   python scripts/predict.py "path/to/chart.osu"
@@ -20,14 +20,14 @@ sys.path.insert(0, REPO_ROOT)
 from o2calc.events import notes_to_events
 from o2calc.parser import parse_osu_file
 
-DEFAULT_MODEL_PATH = os.path.join(REPO_ROOT, "data", "model_v2.onnx")
+DEFAULT_MODEL_PATH = os.path.join(REPO_ROOT, "data", "model_v3.onnx")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Predict O2Jam 7K difficulty level for a .osu beatmap.")
     parser.add_argument("osu_file", help="Path to a 7K osu!mania .osu file")
     parser.add_argument("--rate", type=float, default=1.0, help="Playback speed multiplier (e.g. 1.5 for DT, 0.75 for HT)")
-    parser.add_argument("--model", default=DEFAULT_MODEL_PATH, help="Path to v2 ONNX model")
+    parser.add_argument("--model", default=DEFAULT_MODEL_PATH, help="Path to v3 ONNX model")
     args = parser.parse_args()
 
     if args.rate <= 0.0:
