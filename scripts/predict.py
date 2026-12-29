@@ -1,128 +1,76 @@
 """
-CLI O2Jam 7K Level Predictor.
-Instantly predicts the O2Jam difficulty level of any 7K .osu file using model.onnx.
+CLI O2Jam 7K Level Predictor (v2 Event Model).
+Predicts the O2Jam difficulty level of any 7K .osu file using data/model_v2.onnx.
+
 Usage:
-  python predict.py "path/to/chart.osu"
+  python scripts/predict.py "path/to/chart.osu"
+  python scripts/predict.py "path/to/chart.osu" --rate 1.5
 """
 
+import argparse
 import os
 import sys
 import time
 import numpy as np
 import onnxruntime as ort
 
-STEP_MS = 20
-MAX_FRAMES_CAP = 25000
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-ONNX_MODEL_PATH = os.path.join(REPO_ROOT, "model.onnx")
+sys.path.insert(0, REPO_ROOT)
+
+from o2calc.events import notes_to_events
+from o2calc.parser import parse_osu_file
+
+DEFAULT_MODEL_PATH = os.path.join(REPO_ROOT, "data", "model_v2.onnx")
 
 
-def parse_osu_beatmap(file_path):
-    hit_objects = []
-    title = ""
-    version = ""
-    mode = None
-    circle_size = None
-    is_hitobjects = False
+def main():
+    parser = argparse.ArgumentParser(description="Predict O2Jam 7K difficulty level for a .osu beatmap.")
+    parser.add_argument("osu_file", help="Path to a 7K osu!mania .osu file")
+    parser.add_argument("--rate", type=float, default=1.0, help="Playback speed multiplier (e.g. 1.5 for DT, 0.75 for HT)")
+    parser.add_argument("--model", default=DEFAULT_MODEL_PATH, help="Path to v2 ONNX model")
+    args = parser.parse_args()
 
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            stripped = line.strip()
-            if stripped == "[HitObjects]":
-                is_hitobjects = True
-                continue
-            if not is_hitobjects:
-                if stripped.startswith("Title:"):
-                    title = stripped.split(":", 1)[1].strip()
-                elif stripped.startswith("Version:"):
-                    version = stripped.split(":", 1)[1].strip()
-                elif stripped.startswith("Mode:"):
-                    mode = stripped.split(":", 1)[1].strip()
-                elif stripped.startswith("CircleSize:"):
-                    circle_size = stripped.split(":", 1)[1].strip()
-            else:
-                if not stripped or stripped.startswith("["):
-                    break
-                parts = stripped.split(",")
-                if len(parts) >= 4:
-                    x = int(parts[0])
-                    t = int(parts[2])
-                    n_type = int(parts[3])
-                    col = min(max(int(x * 7 // 512), 0), 6)
-                    end_t = int(parts[5].split(":")[0]) if (n_type & 128 and len(parts) > 5) else t
-                    hit_objects.append((t, end_t, col))
+    if args.rate <= 0.0:
+        print(f"Error: --rate must be positive (got {args.rate})")
+        sys.exit(1)
+    if not os.path.exists(args.osu_file):
+        print(f"Error: File not found: {args.osu_file}")
+        sys.exit(1)
+    if not os.path.exists(args.model):
+        print(f"Error: Model not found: {args.model}")
+        print("Build it with: python scripts/train.py --folds --distill")
+        sys.exit(1)
 
-    if mode != "3" or circle_size != "7":
-        return None, f"Unsupported mode/keycount: Mode={mode}, CS={circle_size} (expected 7K osu!mania Mode=3, CS=7)"
+    chart, reason = parse_osu_file(args.osu_file, require_level=False, min_notes=5)
+    if chart is None:
+        print(f"Error parsing beatmap: {reason} (expected 7K osu!mania Mode=3, CircleSize=7, >= 5 notes)")
+        sys.exit(1)
 
-    if not hit_objects:
-        return None, "No hit objects found."
+    ev_feat, _ev_times_ms, ev_bin_idx, n_bins = notes_to_events(
+        chart["starts"], chart["ends"], chart["cols"], rate=args.rate
+    )
 
-    hit_objects.sort(key=lambda o: (o[0], o[1]))
-    first_t = hit_objects[0][0]
-    last_t = max(max(o[0], o[1]) for o in hit_objects)
-    duration_ms = max(0, last_t - first_t)
-    t_frames = min((duration_ms // STEP_MS) + 1, MAX_FRAMES_CAP)
-
-    grid = np.zeros((1, t_frames, 7), dtype=np.uint8)
-    for start_t, end_t, col in hit_objects:
-        start_frame = (start_t - first_t) // STEP_MS
-        end_frame = min((end_t - first_t) // STEP_MS, t_frames - 1)
-        if start_frame >= t_frames:
-            continue
-        if end_frame <= start_frame:
-            grid[0, start_frame, col] = 1
-        else:
-            grid[0, start_frame, col] = 2
-            if end_frame > start_frame + 1:
-                grid[0, start_frame + 1:end_frame, col] = 3
-            grid[0, end_frame, col] = 4
-
-    meta = {
-        "title": title,
-        "version": version,
-        "mode": mode,
-        "circle_size": circle_size,
-        "note_count": len(hit_objects),
-        "duration_s": duration_ms / 1000.0,
-        "frames": t_frames,
-    }
-    return grid, meta
-
-
-def predict(osu_file):
-    if not os.path.exists(osu_file):
-        print(f"Error: File not found: {osu_file}")
-        return
-
-    grid, meta = parse_osu_beatmap(osu_file)
-    if grid is None:
-        print(f"Error parsing beatmap: {meta}")
-        return
-
-    session = ort.InferenceSession(ONNX_MODEL_PATH, providers=["CPUExecutionProvider"])
-    
-    # Measure latency
+    session = ort.InferenceSession(args.model, providers=["CPUExecutionProvider"])
     t0 = time.perf_counter()
-    outputs = session.run(None, {"note_grid": grid})
+    outputs = session.run(None, {
+        "ev_feat": ev_feat[None, :, :].astype(np.float32, copy=False),
+        "ev_bin_idx": ev_bin_idx[None, :].astype(np.int64, copy=False),
+        "n_bins": np.array([int(n_bins)], dtype=np.int64),
+    })
     latency_ms = (time.perf_counter() - t0) * 1000.0
-
     predicted_level = float(outputs[0][0])
+    dur_s = chart["duration_ms"] / 1000.0 / args.rate
 
-    print("=========================================")
-    print(f"  Song Title : {meta['title']}")
-    print(f"  Difficulty : {meta['version']}")
-    print(f"  Key Count  : {meta['circle_size']}K (Mode {meta['mode']})")
-    print(f"  Notes      : {meta['note_count']:,} notes")
-    print(f"  Duration   : {meta['duration_s']:.1f}s ({meta['frames']:,} frames)")
-    print("-----------------------------------------")
-    print(f"  >>> Predicted O2Jam Level : Lv. {predicted_level:.1f} (Round: Lv. {round(predicted_level)}) <<<")
-    print(f"  Inference Latency         : {latency_ms:.2f} ms")
-    print("=========================================")
+    print("=" * 45)
+    print(f"  Song Title : {chart['title']}")
+    print(f"  Difficulty : {chart['version']}")
+    print(f"  Notes / LN : {chart['note_count']:,} ({chart['ln_count']:,} LN, {chart['short_ln_count']:,} <80ms)")
+    print(f"  Rate / Dur : {args.rate:g}x | {dur_s:.1f}s ({ev_feat.shape[0]:,} events)")
+    print("-" * 45)
+    print(f"  Predicted  : Lv. {predicted_level:.1f} (Round: Lv. {round(predicted_level)})")
+    print(f"  Latency    : {latency_ms:.2f} ms (CPU ONNX)")
+    print("=" * 45)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python predict.py <path_to_beatmap.osu>")
-    else:
-        predict(sys.argv[1])
+    main()
