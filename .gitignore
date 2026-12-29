@@ -9,9 +9,7 @@ env/
 .venv/
 
 # Data and Models
-data/*
-!data/o2jam_dataset.npz
-!data/dataset_metadata.json
+data/
 
 *.pt
 *.pth
@@ -21,7 +19,6 @@ data/*
 *.onnx
 *.wasm
 *.mjs
-!model.onnx
 !extension/o2jam_level_predictor/**
 
 # Archives

@@ -2,7 +2,7 @@
 
 Single technical reference for the **v3 event-based model** on branch `v3-overhaul`. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
 
-> **Current rollout state:** On branch `v3-overhaul`, `extension/o2jam_level_predictor/` is redesigned and upgraded to **Model v3**. Root `model.onnx`, `data/o2jam_dataset.npz`, `data/dataset_metadata.json`, `README.md`, and `main` still hold the **Previous Release (20ms grid / legacy v5)** until merge.
+> **Current rollout state:** On branch `v3-overhaul`, `extension/o2jam_level_predictor/model.onnx` is the single shipped **Model v3** artifact (`data/` is fully gitignored; legacy v5 root `model.onnx`, `data/o2jam_dataset.npz`, and `scripts/predict.py` have been removed). `main` remains on the previous release until merge.
 
 ---
 
@@ -20,7 +20,6 @@ scripts/
   baseline.py      # Verifies mirror symmetry & runs 5-fold HistGBR sanity baseline
   train.py         # Trains folds (--folds 0 1 2 3 4) & distills ONNX (--folds --distill)
   eval.py          # Full 5-fold OOF metrics (sources, tiers, duration, LN ratio, outliers)
-  predict.py       # CLI prediction on any 7K .osu file (supports --rate)
 docs/
   guide.md         # This file
 private/           # Gitignored local setup notes & paths
@@ -33,8 +32,7 @@ python scripts/baseline.py                       # Symmetry check + 5-fold HistG
 python scripts/train.py --folds 0                # Train Fold 0 gate (with b=1 vs padded invariance check)
 python scripts/train.py --folds 1 2 3 4          # Train remaining folds -> data/v3_oof.npz
 python scripts/eval.py                           # Full 5-fold OOF report
-python scripts/train.py --folds --distill        # Distill 5-fold ensemble -> data/model_v3.onnx
-python scripts/predict.py "chart.osu" --rate 1.5 # Predict any 7K .osu at custom playback rate
+python scripts/train.py --folds --distill        # Distill 5-fold ensemble -> data/model_v3.onnx & extension/o2jam_level_predictor/model.onnx
 ```
 
 ---

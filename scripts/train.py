@@ -6,6 +6,7 @@ evaluate rate monotonicity, optionally distill the 5-fold ensemble, and export O
 import argparse
 import os
 import random
+import shutil
 import sys
 import time
 import numpy as np
@@ -43,6 +44,7 @@ CKPT_DIR = os.path.join(REPO_ROOT, "data", "checkpoints")
 OOF_PATH = os.path.join(REPO_ROOT, "data", "v3_oof.npz")
 STUDENT_CKPT = os.path.join(CKPT_DIR, "student_v3.pt")
 ONNX_OUT = os.path.join(REPO_ROOT, "data", "model_v3.onnx")
+EXT_ONNX = os.path.join(REPO_ROOT, "extension", "o2jam_level_predictor", "model.onnx")
 
 
 def main():
@@ -233,6 +235,9 @@ def main():
 
         assert max_diff < 1e-3, f"ONNX parity failed: {max_diff}"
         assert max_sym < 1e-4, f"ONNX mirror symmetry failed: {max_sym}"
+
+        shutil.copyfile(ONNX_OUT, EXT_ONNX)
+        print(f"Copied exported model to {EXT_ONNX}")
 
 
 if __name__ == "__main__":
