@@ -1,8 +1,8 @@
 # O2Jam 7K Level Predictor (v3 Guide)
 
-Single technical reference for the **v3 event-based model** on branch `v3-overhaul`. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
+Single technical reference for the **v3 event-based model**. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
 
-> **Current rollout state:** On branch `v3-overhaul`, `extension/o2jam_level_predictor/model.onnx` is the single shipped **Model v3** artifact (`data/` is fully gitignored; legacy v5 root `model.onnx`, `data/o2jam_dataset.npz`, and `scripts/predict.py` have been removed). `main` remains on the previous release until merge.
+> **Shipped artifact:** `extension/o2jam_level_predictor/model.onnx` is the single shipped **Model v3** artifact (`data/` and `private/` are gitignored).
 
 ---
 
@@ -114,7 +114,7 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 - **Student vs. 5-fold ensemble (`n=4,191`):** MAE diff `0.882`, **`R = 0.99946`**, P90 diff `1.858`
 - **PyTorch-vs-ONNX parity:** `max_diff = 3.05e-05`
 - **Mirror symmetry (100 random charts):** `max_diff = 7.63e-06`
-- **CPU latency (100 random charts, avg `N_ev=1,738`):** median **`44.9 ms`**, P90 **`83.4 ms`** *(single-threaded browser WASM latency still to be benchmarked in the overlay phase)*
+- **CPU latency (100 random charts, avg `N_ev=1,738`):** median **`44.9 ms`**, P90 **`83.4 ms`**
 - **Student rate monotonicity (`0.75x <= 1.0x <= 1.25x <= 1.5x`, `n=100`):** **`99.3%`** adjacent pairs, **`98.0%`** strictly monotonic charts
 
 ---
@@ -122,5 +122,4 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 ## 5. Known Limitations & Next Phases
 - **Lv. 95–150 variance:** Still the hardest tier (MAE `7.7–9.4`), driven by denser subjective ratings, sparse consensus, and boss-ending charts (e.g., `POSSESSION`) where overall averaging pulls down short extreme walls.
 - **Manipulation / `anmitsu`:** Cheeseable patterns like `Chronos no Mori` remain intentionally unmodeled.
-- **Browser WASM speed:** Symmetric dual-pass CPU inference averages ~45 ms; benchmark inside tosu's browser engine (`Show Debug Timing` toggle) before merging to `main`.
-- **Next:** Playtest the v3 tosu overlay, then build the local Tosu-backed user-rating tool (`data/user_ratings/` + per-rater calibration).
+- **Next:** Build the private local tosu-backed user-rating tool inside gitignored `private/` (`data/user_ratings/` + per-rater calibration).
