@@ -11,7 +11,6 @@ Estimates O2Jam difficulty levels (`Lv. 4–180`) for 7-key osu!mania charts as 
 3. Open `http://127.0.0.1:24050/o2jam_level_predictor/` in your browser or add it as an OBS browser source.
 
 - **Runs 100% locally:** Evaluates charts in the browser with WebAssembly ONNX Runtime — no internet connection or Python required.
-- **Minimalist layout:** Sharp-edged dark box (`rgb(20, 20, 20)`), scrolling map title on top (only scrolls when too long), and big serif `Lv.123` text.
 - **Rate aware:** Automatically adjusts timings for Double Time (`DT`/`NC`), Half Time (`HT`/`DC`), and custom osu! playback rates.
 - **Configurable in the tosu dashboard:** Toggle song title, decimal precision, 3-mode live difficulty graph (`Off` / `Behind Level` / `Below`) with a dotted playhead tracking song select, editor, and gameplay, optional debug timing line (`read ms | model ms | events`), non-7K hiding, scale, and background opacity.
 
