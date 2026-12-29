@@ -196,6 +196,32 @@ function drawStrainCanvas(canvas, curve, isBehind) {
   ctx.strokeStyle = isBehind ? "rgba(255, 255, 255, 0.30)" : "rgba(255, 255, 255, 0.78)";
   ctx.lineWidth = isBehind ? 1.0 : 1.25;
   ctx.stroke();
+
+  // Live playhead: vertical dotted line + small dot on the curve
+  if (liveProgress > 0 && liveProgress <= 1) {
+    const px = liveProgress * cssW;
+    const fIdx = liveProgress * denom;
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(denom, i0 + 1);
+    const frac = fIdx - i0;
+    const val = curve[i0] * (1 - frac) + curve[i1] * frac;
+    const py = cssH - Math.min(1, Math.max(0, val / maxVal)) * usableH;
+
+    ctx.save();
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.moveTo(px, 0);
+    ctx.lineTo(px, cssH);
+    ctx.strokeStyle = isBehind ? "rgba(255, 255, 255, 0.35)" : "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(px, py, isBehind ? 2.5 : 3.0, 0, Math.PI * 2);
+    ctx.fillStyle = isBehind ? "rgba(255, 255, 255, 0.85)" : "#ffffff";
+    ctx.fill();
+  }
 }
 
 function updateGraph() {
@@ -471,7 +497,7 @@ async function processCurrentBeatmap() {
     updateGraph();
 
     const readMs = fetchMs + parseMs;
-    setDebugText(`read ${readMs.toFixed(1)}ms | model ${pred.modelMs.toFixed(1)}ms | ${ev.nEv.toLocaleString()} ev`);
+    setDebugText(`read ${readMs.toFixed(1)}ms | model ${pred.modelMs.toFixed(1)}ms | ${ev.nEv.toLocaleString()} events`);
   } catch (err) {
     console.error("[O2Jam Predictor] Error processing beatmap:", err);
     setDebugText("error reading map");
@@ -494,15 +520,19 @@ function connectToTosu() {
       const bm = data?.beatmap;
       if (!bm) return;
 
-      // Update live playhead progress shading on graph (throttled ~4 fps)
+      // Update live playhead progress aligned to first..last note (throttled ~100ms while playing)
       const isPlaying = Number(data?.state?.number ?? data?.status?.number ?? 0) === 2;
       const liveMs = Number(bm?.time?.live ?? 0);
+      const firstObjMs = Number(bm?.time?.firstObject ?? 0);
       const lastObjMs = Number(bm?.time?.lastObject ?? 0);
-      const nextProgress = isPlaying && lastObjMs > 0 ? Math.min(1, Math.max(0, liveMs / lastObjMs)) : 0;
-      if (Math.abs(nextProgress - liveProgress) > 0.002) {
+      const spanMs = lastObjMs - firstObjMs;
+      const nextProgress = isPlaying && spanMs > 0
+        ? Math.min(1, Math.max(0, (liveMs - firstObjMs) / spanMs))
+        : 0;
+      if (Math.abs(nextProgress - liveProgress) > 0.001 || (nextProgress === 0 && liveProgress !== 0)) {
         liveProgress = nextProgress;
         const now = performance.now();
-        if (settings.graphMode !== "off" && now - lastGraphDraw >= 250) {
+        if (settings.graphMode !== "off" && (nextProgress === 0 || now - lastGraphDraw >= 100)) {
           lastGraphDraw = now;
           updateGraph();
         }
