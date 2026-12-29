@@ -27,7 +27,7 @@ let currentStrainCurve = null;
 let currentSongTitle = "";
 let currentDebugText = "connecting to tosu...";
 let isCurrentMap7K = true;
-let liveProgress = 0; // 0..1 during gameplay
+let liveProgress = null; // 0..1 across song select, editor, and gameplay
 let lastGraphDraw = 0;
 let commandsSocket = null;
 
@@ -173,8 +173,8 @@ function drawStrainCanvas(canvas, curve, isBehind) {
   ctx.fillStyle = isBehind ? "rgba(255, 255, 255, 0.11)" : "rgba(255, 255, 255, 0.16)";
   ctx.fill();
 
-  // Optional live playhead fill during gameplay
-  if (liveProgress > 0.005 && liveProgress <= 1.0) {
+  // Optional live playhead fill
+  if (liveProgress !== null && liveProgress > 0.005 && liveProgress <= 1.0) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, cssW * liveProgress, cssH);
@@ -197,9 +197,9 @@ function drawStrainCanvas(canvas, curve, isBehind) {
   ctx.lineWidth = isBehind ? 1.0 : 1.25;
   ctx.stroke();
 
-  // Live playhead: vertical dotted line + small dot on the curve
-  if (liveProgress > 0 && liveProgress <= 1) {
-    const px = liveProgress * cssW;
+  // Live playhead: vertical dotted line + small dot on the curve (always active when timestamp exists)
+  if (liveProgress !== null && liveProgress >= 0 && liveProgress <= 1) {
+    const px = Math.min(Math.max(liveProgress * cssW, 0.5), cssW - 0.5);
     const fIdx = liveProgress * denom;
     const i0 = Math.floor(fIdx);
     const i1 = Math.min(denom, i0 + 1);
@@ -520,19 +520,22 @@ function connectToTosu() {
       const bm = data?.beatmap;
       if (!bm) return;
 
-      // Update live playhead progress aligned to first..last note (throttled ~100ms while playing)
-      const isPlaying = Number(data?.state?.number ?? data?.status?.number ?? 0) === 2;
-      const liveMs = Number(bm?.time?.live ?? 0);
+      // Update live playhead progress across song select, editor, and gameplay (~60ms throttle)
+      const rawLive = bm?.time?.live;
+      const liveMs = rawLive === null || rawLive === undefined ? NaN : Number(rawLive);
       const firstObjMs = Number(bm?.time?.firstObject ?? 0);
       const lastObjMs = Number(bm?.time?.lastObject ?? 0);
       const spanMs = lastObjMs - firstObjMs;
-      const nextProgress = isPlaying && spanMs > 0
+      const nextProgress = Number.isFinite(liveMs) && spanMs > 0
         ? Math.min(1, Math.max(0, (liveMs - firstObjMs) / spanMs))
-        : 0;
-      if (Math.abs(nextProgress - liveProgress) > 0.001 || (nextProgress === 0 && liveProgress !== 0)) {
+        : null;
+      const changed =
+        (nextProgress === null) !== (liveProgress === null) ||
+        (nextProgress !== null && liveProgress !== null && Math.abs(nextProgress - liveProgress) > 0.001);
+      if (changed) {
         liveProgress = nextProgress;
         const now = performance.now();
-        if (settings.graphMode !== "off" && (nextProgress === 0 || now - lastGraphDraw >= 100)) {
+        if (settings.graphMode !== "off" && (nextProgress === null || now - lastGraphDraw >= 60)) {
           lastGraphDraw = now;
           updateGraph();
         }
