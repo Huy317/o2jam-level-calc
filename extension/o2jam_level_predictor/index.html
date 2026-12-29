@@ -3,24 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>O2Jam 7K Level Predictor Overlay</title>
+  <title>O2Jam 7K Level Predictor</title>
   <link rel="stylesheet" href="style.css">
   <!-- ONNX Runtime Web: Local offline bundle with CDN fallback -->
   <script src="./ort.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js';"></script>
 </head>
 <body>
   <div id="overlay-container">
-    <div class="song-info" id="song-info" style="display: none;">
-      <span class="song-title" id="song-title"></span>
+    <div class="title-bar" id="title-bar">
+      <div class="title-track" id="title-track">
+        <span class="title-copy" id="song-title-a"></span>
+        <span class="title-copy title-dup" id="song-title-b" aria-hidden="true"></span>
+      </div>
     </div>
-    <div class="level-row">
-      <span class="level-label">Level.</span>
-      <span class="level-num" id="level-display">--</span>
-      <span class="rate-badge" id="rate-badge"></span>
+
+    <div class="level-stage">
+      <canvas id="graph-behind" class="graph-behind"></canvas>
+      <div class="level-row">
+        <span class="level-text" id="level-display">Lv.--</span>
+        <span class="rate-badge" id="rate-badge"></span>
+      </div>
     </div>
-    <div class="status-row">
-      <span class="status-dot idle" id="status-dot"></span>
-      <span id="status-text">Connecting to Tosu...</span>
+
+    <div class="debug-row" id="debug-row">waiting for tosu...</div>
+
+    <div class="graph-below-wrap" id="graph-below-wrap">
+      <canvas id="graph-below" class="graph-below"></canvas>
     </div>
   </div>
 

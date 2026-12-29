@@ -2,7 +2,7 @@
 
 Single technical reference for the **v3 event-based model** on branch `v3-overhaul`. Keep local paths, server directory names, and personal notes inside gitignored `private/` — never commit them to tracked files.
 
-> **Current rollout state:** `extension/o2jam_level_predictor/`, root `model.onnx`, `data/o2jam_dataset.npz`, `data/dataset_metadata.json`, and `README.md` still hold the **Previous Release (20ms grid / legacy v5)** so the existing tosu overlay stays working until the overlay upgrade phase.
+> **Current rollout state:** On branch `v3-overhaul`, `extension/o2jam_level_predictor/` is redesigned and upgraded to **Model v3**. Root `model.onnx`, `data/o2jam_dataset.npz`, `data/dataset_metadata.json`, `README.md`, and `main` still hold the **Previous Release (20ms grid / legacy v5)** until merge.
 
 ---
 
@@ -124,5 +124,5 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 ## 5. Known Limitations & Next Phases
 - **Lv. 95–150 variance:** Still the hardest tier (MAE `7.7–9.4`), driven by denser subjective ratings, sparse consensus, and boss-ending charts (e.g., `POSSESSION`) where overall averaging pulls down short extreme walls.
 - **Manipulation / `anmitsu`:** Cheeseable patterns like `Chronos no Mori` remain intentionally unmodeled.
-- **Browser WASM speed:** Symmetric dual-pass CPU inference averages ~45 ms; benchmark inside `onnxruntime-web` before replacing the Previous Release in the tosu overlay.
-- **Next:** Upgrade tosu overlay JS parser & runtime for v3, then build the local Tosu-backed user-rating tool (`data/user_ratings/` + per-rater calibration).
+- **Browser WASM speed:** Symmetric dual-pass CPU inference averages ~45 ms; benchmark inside tosu's browser engine (`Show Debug Timing` toggle) before merging to `main`.
+- **Next:** Playtest the v3 tosu overlay, then build the local Tosu-backed user-rating tool (`data/user_ratings/` + per-rater calibration).

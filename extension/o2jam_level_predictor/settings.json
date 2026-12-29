@@ -3,15 +3,31 @@
     "uniqueID": "showSongTitle",
     "type": "checkbox",
     "title": "Show Song Title",
-    "description": "Display beatmap title and difficulty name",
+    "description": "Display scrolling beatmap title along the top edge",
     "options": "",
-    "value": false
+    "value": true
   },
   {
     "uniqueID": "showDecimal",
     "type": "checkbox",
     "title": "Show Decimal Precision",
-    "description": "Show decimal level precision (e.g. Lv. 94.2 instead of Lv. 94)",
+    "description": "Show one decimal place (e.g. Lv.123.4 instead of Lv.123)",
+    "options": "",
+    "value": false
+  },
+  {
+    "uniqueID": "graphMode",
+    "type": "options",
+    "title": "Difficulty Graph",
+    "description": "Display the 1-second predicted difficulty curve",
+    "options": ["Off", "Behind Level", "Below"],
+    "value": "Behind Level"
+  },
+  {
+    "uniqueID": "showDebug",
+    "type": "checkbox",
+    "title": "Show Debug Timing",
+    "description": "Display chart read time, model time, and event count below the level",
     "options": "",
     "value": false
   },
@@ -19,7 +35,7 @@
     "uniqueID": "hideNon7K",
     "type": "checkbox",
     "title": "Hide Overlay for Non-7K",
-    "description": "Hide the entire overlay when playing non-7K maps",
+    "description": "Hide the entire overlay when browsing or playing non-7K maps",
     "options": "",
     "value": false
   },
@@ -34,17 +50,9 @@
   {
     "uniqueID": "overlayOpacity",
     "type": "number",
-    "title": "Card Background Opacity",
-    "description": "Opacity factor for the background card (0.1 to 1.0)",
+    "title": "Background Opacity",
+    "description": "Opacity for the dark background box (0.1 to 1.0)",
     "options": "",
-    "value": 0.85
-  },
-  {
-    "uniqueID": "accentColor",
-    "type": "color",
-    "title": "Accent Color",
-    "description": "Accent color for level number and rate badge",
-    "options": "",
-    "value": "#ffc800"
+    "value": 0.95
   }
 ]

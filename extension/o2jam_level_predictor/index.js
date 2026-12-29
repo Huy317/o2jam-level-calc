@@ -1,36 +1,48 @@
 /**
- * O2Jam 7K Level Predictor - Tosu Static Extension
- * Minimalist HUD Overlay displaying ML-predicted O2Jam 7K difficulty rating.
+ * O2Jam 7K Level Predictor (v3) - Tosu Static Overlay
+ * Minimalist sharp-edged serif badge with optional difficulty graph and debug timing.
  */
+
+import { notesToEvents, parseOsuText } from "./events.js";
 
 // ── Default Settings ────────────────────────────────────────────────────────
 const settings = {
-  showSongTitle: false,
+  showSongTitle: true,
   showDecimal: false,
+  graphMode: "behind", // "off" | "behind" | "below"
+  showDebug: false,
   hideNon7K: false,
   overlayScale: 1.0,
-  overlayOpacity: 0.85,
-  accentColor: "#ffc800",
+  overlayOpacity: 0.95,
 };
 
 // ── Runtime State ───────────────────────────────────────────────────────────
 let ortSession = null;
 let lastProcessedKey = null;
 let isPredicting = false;
+let pendingRequest = null;
 let currentRateInfo = { rate: 1.0, label: "", type: "" };
 let currentRawLevel = null;
+let currentStrainCurve = null;
 let currentSongTitle = "";
+let currentDebugText = "connecting to tosu...";
 let isCurrentMap7K = true;
+let liveProgress = 0; // 0..1 during gameplay
+let lastGraphDraw = 0;
 let commandsSocket = null;
 
 // ── DOM Elements ────────────────────────────────────────────────────────────
 const overlayContainer = document.getElementById("overlay-container");
-const songInfoEl = document.getElementById("song-info");
-const songTitleEl = document.getElementById("song-title");
+const titleBar = document.getElementById("title-bar");
+const titleTrack = document.getElementById("title-track");
+const songTitleA = document.getElementById("song-title-a");
+const songTitleB = document.getElementById("song-title-b");
 const levelDisplay = document.getElementById("level-display");
-const statusDot = document.getElementById("status-dot");
-const statusText = document.getElementById("status-text");
 const rateBadge = document.getElementById("rate-badge");
+const debugRow = document.getElementById("debug-row");
+const graphBehind = document.getElementById("graph-behind");
+const graphBelowWrap = document.getElementById("graph-below-wrap");
+const graphBelow = document.getElementById("graph-below");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function getHost() {
@@ -49,14 +61,6 @@ function getCounterFolderName() {
   return segments[0] || "o2jam_level_predictor";
 }
 
-function hexToRgba(hex, alpha) {
-  let c = String(hex || "").replace("#", "");
-  if (c.length === 3) c = c.split("").map((x) => x + x).join("");
-  const num = parseInt(c, 16);
-  if (isNaN(num)) return `rgba(255, 200, 0, ${alpha})`;
-  return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
-}
-
 function parseBoolean(val, fallback) {
   if (typeof val === "boolean") return val;
   if (typeof val === "number") return val !== 0;
@@ -68,9 +72,22 @@ function parseBoolean(val, fallback) {
   return fallback;
 }
 
-function updateStatus(text, dotClass = "idle") {
-  if (statusText) statusText.textContent = text;
-  if (statusDot) statusDot.className = `status-dot ${dotClass}`.trim();
+function normalizeGraphMode(val, fallback) {
+  const s = String(val ?? "").trim().toLowerCase();
+  if (s === "off" || s === "none" || s === "false") return "off";
+  if (s === "behind" || s === "behind level" || s === "background") return "behind";
+  if (s === "below" || s === "bottom" || s === "separate") return "below";
+  return fallback;
+}
+
+function formatLevel(level) {
+  if (typeof level !== "number" || !Number.isFinite(level)) return "Lv.--";
+  return settings.showDecimal ? `Lv.${level.toFixed(1)}` : `Lv.${Math.round(level)}`;
+}
+
+function setDebugText(text) {
+  currentDebugText = text;
+  if (debugRow) debugRow.textContent = text;
 }
 
 function updateRateBadge(rateInfo) {
@@ -84,6 +101,114 @@ function updateRateBadge(rateInfo) {
   }
 }
 
+function updateTitleMarquee() {
+  if (!titleBar || !titleTrack || !songTitleA || !songTitleB) return;
+  const visible = settings.showSongTitle && Boolean(currentSongTitle);
+  titleBar.style.display = visible ? "block" : "none";
+  if (!visible) {
+    titleBar.classList.remove("scrolling");
+    return;
+  }
+
+  songTitleA.textContent = currentSongTitle;
+  songTitleB.textContent = currentSongTitle;
+  titleBar.classList.remove("scrolling");
+
+  requestAnimationFrame(() => {
+    const barW = titleBar.clientWidth;
+    const textW = songTitleA.scrollWidth;
+    if (barW > 0 && textW > barW + 2) {
+      const travelPx = textW + 32;
+      const durationSec = Math.max(6, travelPx / 34);
+      titleTrack.style.setProperty("--marquee-duration", `${durationSec.toFixed(1)}s`);
+      titleBar.classList.add("scrolling");
+    }
+  });
+}
+
+// ── Difficulty Graph Rendering ──────────────────────────────────────────────
+function drawStrainCanvas(canvas, curve, isBehind) {
+  if (!canvas) return;
+  const cssW = canvas.clientWidth || 0;
+  const cssH = canvas.clientHeight || 0;
+  if (cssW <= 0 || cssH <= 0) return;
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const targetW = Math.round(cssW * dpr);
+  const targetH = Math.round(cssH * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  if (!curve || curve.length < 2) return;
+
+  let maxVal = 10;
+  for (let i = 0; i < curve.length; i++) {
+    if (curve[i] > maxVal) maxVal = curve[i];
+  }
+  const topPad = isBehind ? 6 : 3;
+  const usableH = Math.max(1, cssH - topPad - 1);
+  const denom = Math.max(1, curve.length - 1);
+
+  const tracePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(0, cssH);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / denom) * cssW;
+      const y = cssH - Math.min(1, Math.max(0, curve[i] / maxVal)) * usableH;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(cssW, cssH);
+    ctx.closePath();
+  };
+
+  // Base curve fill
+  tracePath();
+  ctx.fillStyle = isBehind ? "rgba(255, 255, 255, 0.11)" : "rgba(255, 255, 255, 0.16)";
+  ctx.fill();
+
+  // Optional live playhead fill during gameplay
+  if (liveProgress > 0.005 && liveProgress <= 1.0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, cssW * liveProgress, cssH);
+    ctx.clip();
+    tracePath();
+    ctx.fillStyle = isBehind ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.28)";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Crisp top line
+  ctx.beginPath();
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / denom) * cssW;
+    const y = cssH - Math.min(1, Math.max(0, curve[i] / maxVal)) * usableH;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = isBehind ? "rgba(255, 255, 255, 0.30)" : "rgba(255, 255, 255, 0.78)";
+  ctx.lineWidth = isBehind ? 1.0 : 1.25;
+  ctx.stroke();
+}
+
+function updateGraph() {
+  const showBehind = settings.graphMode === "behind";
+  const showBelow = settings.graphMode === "below";
+
+  if (graphBehind) graphBehind.style.display = showBehind ? "block" : "none";
+  if (graphBelowWrap) graphBelowWrap.style.display = showBelow ? "block" : "none";
+
+  if (showBehind) drawStrainCanvas(graphBehind, currentStrainCurve, true);
+  if (showBelow) drawStrainCanvas(graphBelow, currentStrainCurve, false);
+}
+
 // ── 1. Settings Synchronization ─────────────────────────────────────────────
 function applySettings(newSettings) {
   if (!newSettings) return;
@@ -91,9 +216,7 @@ function applySettings(newSettings) {
   const raw = {};
   if (Array.isArray(newSettings)) {
     for (const item of newSettings) {
-      if (item && item.uniqueID) {
-        raw[item.uniqueID] = item.value;
-      }
+      if (item && item.uniqueID) raw[item.uniqueID] = item.value;
     }
   } else if (typeof newSettings === "object") {
     const target = newSettings.settings || newSettings.message || newSettings;
@@ -108,6 +231,8 @@ function applySettings(newSettings) {
 
   if ("showSongTitle" in raw) settings.showSongTitle = parseBoolean(raw.showSongTitle, settings.showSongTitle);
   if ("showDecimal" in raw) settings.showDecimal = parseBoolean(raw.showDecimal, settings.showDecimal);
+  if ("graphMode" in raw) settings.graphMode = normalizeGraphMode(raw.graphMode, settings.graphMode);
+  if ("showDebug" in raw) settings.showDebug = parseBoolean(raw.showDebug, settings.showDebug);
   if ("hideNon7K" in raw) settings.hideNon7K = parseBoolean(raw.hideNon7K, settings.hideNon7K);
   if ("overlayScale" in raw) {
     const num = Number(raw.overlayScale);
@@ -117,41 +242,33 @@ function applySettings(newSettings) {
     const num = Number(raw.overlayOpacity);
     if (Number.isFinite(num) && num >= 0 && num <= 1) settings.overlayOpacity = num;
   }
-  if ("accentColor" in raw && typeof raw.accentColor === "string" && raw.accentColor.startsWith("#")) {
-    settings.accentColor = raw.accentColor;
-  }
 
-  // Update CSS Custom Properties
   const root = document.documentElement.style;
-  root.setProperty("--accent-color", settings.accentColor);
-  root.setProperty("--accent-color-glow", hexToRgba(settings.accentColor, 0.45));
   root.setProperty("--bg-opacity", settings.overlayOpacity);
   root.setProperty("--overlay-scale", settings.overlayScale);
 
-  // Song Title Visibility
-  if (songInfoEl) {
-    songInfoEl.style.display = settings.showSongTitle && currentSongTitle ? "block" : "none";
+  if (debugRow) {
+    debugRow.style.display = settings.showDebug ? "block" : "none";
+    debugRow.textContent = currentDebugText;
   }
 
-  // Decimal Precision formatting
-  if (typeof currentRawLevel === "number" && levelDisplay && isCurrentMap7K) {
-    levelDisplay.textContent = settings.showDecimal
-      ? currentRawLevel.toFixed(1)
-      : Math.round(currentRawLevel);
+  if (levelDisplay) {
+    levelDisplay.textContent = isCurrentMap7K ? formatLevel(currentRawLevel) : "Lv.--";
   }
 
-  // Non-7K Overlay Visibility
   if (overlayContainer) {
-    overlayContainer.style.display = (settings.hideNon7K && !isCurrentMap7K) ? "none" : "flex";
+    overlayContainer.style.display = settings.hideNon7K && !isCurrentMap7K ? "none" : "flex";
   }
+
+  updateTitleMarquee();
+  updateGraph();
 }
 
 async function loadInitialDefaults() {
   try {
     const resp = await fetch("./settings.json", { cache: "no-store" });
     if (resp.ok) {
-      const json = await resp.json();
-      applySettings(json);
+      applySettings(await resp.json());
     }
   } catch (err) {
     console.warn("[O2Jam Predictor] Could not load local settings.json:", err);
@@ -160,57 +277,37 @@ async function loadInitialDefaults() {
 
 function requestSettings() {
   if (commandsSocket && commandsSocket.readyState === WebSocket.OPEN) {
-    const counterPath = getCounterFolderName();
-    commandsSocket.send(`getSettings:${encodeURI(counterPath)}`);
+    commandsSocket.send(`getSettings:${encodeURI(getCounterFolderName())}`);
   }
 }
 
 function connectCommandsSocket() {
-  const host = getHost();
-  const counterPath = getCounterFolderName();
-  const url = `ws://${host}/websocket/commands?l=${encodeURI(counterPath)}`;
-
+  const url = `ws://${getHost()}/websocket/commands?l=${encodeURI(getCounterFolderName())}`;
   try {
     commandsSocket = new WebSocket(url);
-
-    commandsSocket.onopen = () => {
-      requestSettings();
-    };
-
+    commandsSocket.onopen = () => requestSettings();
     commandsSocket.onmessage = (event) => {
       try {
         const raw = event.data;
         if (typeof raw !== "string") return;
-
         let packet;
         if (raw.startsWith("getSettings:") || raw.startsWith("setSettings:")) {
-          const colonIdx = raw.indexOf(":");
-          packet = { command: raw.slice(0, colonIdx), message: JSON.parse(raw.slice(colonIdx + 1)) };
+          const idx = raw.indexOf(":");
+          packet = { command: raw.slice(0, idx), message: JSON.parse(raw.slice(idx + 1)) };
         } else {
           packet = JSON.parse(raw);
         }
-
-        if (Array.isArray(packet)) {
-          applySettings(packet);
-        } else if (packet && typeof packet === "object") {
-          if (packet.message) {
-            applySettings(packet.message);
-          } else if (!packet.command && !packet.error) {
-            applySettings(packet);
-          }
+        if (Array.isArray(packet)) applySettings(packet);
+        else if (packet && typeof packet === "object") {
+          if (packet.message) applySettings(packet.message);
+          else if (!packet.command && !packet.error) applySettings(packet);
         }
       } catch (err) {
         console.error("[O2Jam Predictor] Error parsing commands message:", err);
       }
     };
-
-    commandsSocket.onclose = () => {
-      setTimeout(connectCommandsSocket, 2500);
-    };
-
-    commandsSocket.onerror = () => {
-      commandsSocket.close();
-    };
+    commandsSocket.onclose = () => setTimeout(connectCommandsSocket, 2500);
+    commandsSocket.onerror = () => commandsSocket.close();
   } catch {
     setTimeout(connectCommandsSocket, 2500);
   }
@@ -218,141 +315,53 @@ function connectCommandsSocket() {
 
 // ── 2. ONNX Runtime Initialization ──────────────────────────────────────────
 async function initONNX() {
-  updateStatus("Loading model...", "loading");
+  setDebugText("loading model...");
   try {
     if (typeof ort !== "undefined") {
       ort.env.wasm.wasmPaths = "./";
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
     }
-
     ortSession = await ort.InferenceSession.create("./model.onnx", {
       executionProviders: ["wasm"],
     });
-
-    updateStatus("Ready. Waiting for map...", "idle");
+    setDebugText("ready");
   } catch (err) {
     console.error("[O2Jam Predictor] Failed to load ONNX model:", err);
-    updateStatus("Model error", "warning");
+    setDebugText("model load error");
   }
 }
 
-// ── 3. Parse .osu Text & Build Discrete (T, 7) Grid ──────────────────────────
-function parseOsuBeatmap(osuText, rate = 1.0) {
-  const lines = osuText.split(/\r?\n/);
-  let mode = null;
-  let circleSize = null;
-  let isHitObjects = false;
-  const notes = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-
-    if (line === "[HitObjects]") {
-      const csNum = parseInt(circleSize, 10);
-      const is7K = (mode === "3" || mode === 3) && csNum === 7;
-      if (!is7K) {
-        return { is7KMania: false, circleSize: csNum || circleSize || "?" };
-      }
-      isHitObjects = true;
-      continue;
-    }
-
-    if (!isHitObjects) {
-      if (line.startsWith("Mode:")) mode = line.slice(5).trim();
-      else if (line.startsWith("CircleSize:")) circleSize = line.slice(11).trim();
-    } else {
-      if (line.startsWith("[")) break;
-      const parts = line.split(",");
-      if (parts.length >= 4) {
-        const x = parseInt(parts[0], 10);
-        const t = parseInt(parts[2], 10);
-        const nType = parseInt(parts[3], 10);
-        const col = Math.min(Math.max(Math.floor((x * 7) / 512), 0), 6);
-        let endT = t;
-        if ((nType & 128) && parts.length > 5) {
-          const lnEnd = parseInt(parts[5].split(":")[0], 10);
-          if (!isNaN(lnEnd)) endT = lnEnd;
-        }
-        notes.push({ startT: t, endT: endT, col: col });
-      }
-    }
-  }
-
-  const csNum = parseInt(circleSize, 10);
-  const is7KMania = (mode === "3" || mode === 3) && csNum === 7;
-  if (!is7KMania) {
-    return { is7KMania: false, circleSize: csNum || circleSize || "?" };
-  }
-
-  if (notes.length < 5) {
-    return { is7KMania: true, error: "Too few notes (< 5)" };
-  }
-
-  notes.sort((a, b) => a.startT - b.startT || a.endT - b.endT);
-  const firstT = notes[0].startT;
-  let maxEndT = firstT;
-  for (let i = 0; i < notes.length; i++) {
-    if (notes[i].endT > maxEndT) maxEndT = notes[i].endT;
-  }
-
-  const r = Number.isFinite(rate) && rate > 0 ? rate : 1.0;
-  const durationMs = Math.max(0, maxEndT - firstT);
-  const effectiveDurationMs = durationMs / r;
-
-  let tFrames = Math.floor(effectiveDurationMs / 20) + 1;
-  tFrames = Math.min(Math.max(tFrames, 1), 25000);
-
-  const grid = new Uint8Array(tFrames * 7);
-  for (let i = 0; i < notes.length; i++) {
-    const note = notes[i];
-    const startFrame = Math.floor((note.startT - firstT) / (20 * r));
-    let endFrame = Math.floor((note.endT - firstT) / (20 * r));
-
-    if (startFrame >= tFrames) continue;
-    endFrame = Math.min(endFrame, tFrames - 1);
-    const col = note.col;
-
-    if (endFrame <= startFrame) {
-      grid[startFrame * 7 + col] = 1;
-    } else {
-      grid[startFrame * 7 + col] = 2;
-      for (let f = startFrame + 1; f < endFrame; f++) {
-        grid[f * 7 + col] = 3;
-      }
-      grid[endFrame * 7 + col] = 4;
-    }
-  }
-
-  return { is7KMania: true, grid, tFrames };
-}
-
-// ── 4. ONNX Model Inference ─────────────────────────────────────────────────
-async function runPrediction(parsed) {
-  if (!ortSession || !parsed.grid) return null;
-
-  const tensor = new ort.Tensor("uint8", parsed.grid, [1, parsed.tFrames, 7]);
-  const t0 = performance.now();
-  const results = await ortSession.run({ note_grid: tensor });
-  const latencyMs = (performance.now() - t0).toFixed(1);
-
-  const level = results.predicted_level.data[0];
-  return { level, latencyMs };
-}
-
-// ── 5. Fetch Active Beatmap from Tosu ────────────────────────────────────────
+// ── 3. Fetch Active Beatmap & Run v3 Inference ──────────────────────────────
 async function fetchActiveBeatmap() {
-  const host = getHost();
-  const endpoint = `http://${host}/files/beatmap/file?_=${Date.now()}`;
+  const endpoint = `http://${getHost()}/files/beatmap/file?_=${Date.now()}`;
   const resp = await fetch(endpoint, { cache: "no-store" });
-  if (!resp.ok) {
-    throw new Error(`HTTP ${resp.status}`);
-  }
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return await resp.text();
 }
 
-// ── 6. Rate & Mod Extraction ────────────────────────────────────────────────
+async function runPrediction(ev) {
+  if (!ortSession) return null;
+  const evFeatTensor = new ort.Tensor("float32", ev.evFeat, [1, ev.nEv, 82]);
+  const evBinTensor = new ort.Tensor("int64", ev.evBinIdx, [1, ev.nEv]);
+  const nBinsTensor = new ort.Tensor("int64", BigInt64Array.from([BigInt(ev.nBins)]), [1]);
+
+  const t0 = performance.now();
+  const results = await ortSession.run({
+    ev_feat: evFeatTensor,
+    ev_bin_idx: evBinTensor,
+    n_bins: nBinsTensor,
+  });
+  const modelMs = performance.now() - t0;
+
+  return {
+    level: Number(results.predicted_level.data[0]),
+    strainCurve: results.strain_curve ? Float32Array.from(results.strain_curve.data) : null,
+    modelMs,
+  };
+}
+
+// ── 4. Rate & Mod Extraction ────────────────────────────────────────────────
 function extractRateAndMods(data) {
   const isPlaying = Number(data?.state?.number ?? data?.status?.number ?? 0) === 2;
 
@@ -369,18 +378,10 @@ function extractRateAndMods(data) {
   const name = typeof mods?.name === "string" ? mods.name.toUpperCase() : "";
   const num = Number(mods?.number ?? mods?.num ?? 0);
 
-  if (name.includes("NC") || (num & 512) !== 0) {
-    return { rate: 1.5, label: "NC", type: "dt" };
-  }
-  if (name.includes("DT") || (num & 64) !== 0) {
-    return { rate: 1.5, label: "DT", type: "dt" };
-  }
-  if (name.includes("DC")) {
-    return { rate: 0.75, label: "DC", type: "ht" };
-  }
-  if (name.includes("HT") || (num & 256) !== 0) {
-    return { rate: 0.75, label: "HT", type: "ht" };
-  }
+  if (name.includes("NC") || (num & 512) !== 0) return { rate: 1.5, label: "NC", type: "dt" };
+  if (name.includes("DT") || (num & 64) !== 0) return { rate: 1.5, label: "DT", type: "dt" };
+  if (name.includes("DC")) return { rate: 0.75, label: "DC", type: "ht" };
+  if (name.includes("HT") || (num & 256) !== 0) return { rate: 0.75, label: "HT", type: "ht" };
 
   const modArray = Array.isArray(mods?.array) ? mods.array : (Array.isArray(mods) ? mods : []);
   for (const m of modArray) {
@@ -391,86 +392,98 @@ function extractRateAndMods(data) {
     if (acronym === "DC") return { rate: 0.75, label: "DC", type: "ht" };
     if (acronym === "HT") return { rate: 0.75, label: "HT", type: "ht" };
     if (Number.isFinite(speedChange) && speedChange > 0 && Math.abs(speedChange - 1.0) > 0.01) {
-      return { rate: speedChange, label: `${speedChange}x`, type: "rate" };
+      return { rate: speedChange, label: `${speedChange.toFixed(2).replace(/\.?0+$/, "")}x`, type: "rate" };
     }
   }
 
   return { rate: 1.0, label: "", type: "" };
 }
 
-// ── 7. Recompute Beatmap Difficulty ─────────────────────────────────────────
-async function processCurrentBeatmap() {
-  if (isPredicting) return;
+// ── 5. Queued Beatmap Processing ────────────────────────────────────────────
+function scheduleBeatmap(rateInfo) {
+  pendingRequest = rateInfo;
+  if (!isPredicting) drainQueue();
+}
+
+async function drainQueue() {
   isPredicting = true;
-  updateStatus("Reading map...", "loading");
-
   try {
-    const osuText = await fetchActiveBeatmap();
-    const parsed = parseOsuBeatmap(osuText, currentRateInfo.rate);
-
-    if (!parsed.is7KMania) {
-      isCurrentMap7K = false;
-      currentRawLevel = null;
-      levelDisplay.textContent = "--";
-      updateRateBadge({ rate: 1.0, label: "", type: "" });
-      updateStatus(`Non-7K (${parsed.circleSize}K)`, "idle");
-
-      if (settings.hideNon7K && overlayContainer) {
-        overlayContainer.style.display = "none";
-      }
-      return;
+    while (pendingRequest) {
+      const req = pendingRequest;
+      pendingRequest = null;
+      currentRateInfo = req;
+      await processCurrentBeatmap();
     }
-
-    isCurrentMap7K = true;
-    if (overlayContainer) {
-      overlayContainer.style.display = "flex";
-    }
-
-    if (parsed.error) {
-      currentRawLevel = null;
-      levelDisplay.textContent = "--";
-      updateRateBadge({ rate: 1.0, label: "", type: "" });
-      updateStatus(parsed.error, "warning");
-      return;
-    }
-
-    updateRateBadge(currentRateInfo);
-    updateStatus("Predicting...", "loading");
-
-    const predResult = await runPrediction(parsed);
-
-    if (predResult) {
-      currentRawLevel = predResult.level;
-
-      levelDisplay.textContent = settings.showDecimal
-        ? currentRawLevel.toFixed(1)
-        : Math.round(currentRawLevel);
-
-      levelDisplay.classList.remove("pulse");
-      void levelDisplay.offsetWidth;
-      levelDisplay.classList.add("pulse");
-
-      const rateInfoText = currentRateInfo.label ? ` [${currentRateInfo.label}]` : "";
-      updateStatus(`7K${rateInfoText} (${predResult.latencyMs}ms)`, "");
-    }
-  } catch (err) {
-    console.error("[O2Jam Predictor] Error processing beatmap:", err);
-    updateStatus("Error reading map", "warning");
   } finally {
     isPredicting = false;
   }
 }
 
-// ── 8. Tosu WebSocket Stream (V2) ──────────────────────────────────────────
-function connectToTosu() {
-  const host = getHost();
-  const counterPath = getCounterFolderName();
-  const v2Url = `ws://${host}/websocket/v2?l=${encodeURI(counterPath)}`;
+async function processCurrentBeatmap() {
+  if (!ortSession) {
+    setDebugText("model not ready");
+    return;
+  }
 
-  const ws = new WebSocket(v2Url);
+  try {
+    const tFetch0 = performance.now();
+    const osuText = await fetchActiveBeatmap();
+    const fetchMs = performance.now() - tFetch0;
+
+    const tParse0 = performance.now();
+    const parsed = parseOsuText(osuText, { minNotes: 5 });
+
+    if (!parsed.is7KMania) {
+      isCurrentMap7K = false;
+      currentRawLevel = null;
+      currentStrainCurve = null;
+      if (levelDisplay) levelDisplay.textContent = "Lv.--";
+      updateRateBadge({ rate: 1.0, label: "", type: "" });
+      updateGraph();
+      setDebugText(`non-7K (${parsed.circleSize}K)`);
+      if (settings.hideNon7K && overlayContainer) overlayContainer.style.display = "none";
+      return;
+    }
+
+    isCurrentMap7K = true;
+    if (overlayContainer) overlayContainer.style.display = "flex";
+
+    if (parsed.error) {
+      currentRawLevel = null;
+      currentStrainCurve = null;
+      if (levelDisplay) levelDisplay.textContent = "Lv.--";
+      updateRateBadge({ rate: 1.0, label: "", type: "" });
+      updateGraph();
+      setDebugText(parsed.error.toLowerCase());
+      return;
+    }
+
+    const ev = notesToEvents(parsed.starts, parsed.ends, parsed.cols, currentRateInfo.rate);
+    const parseMs = performance.now() - tParse0;
+
+    updateRateBadge(currentRateInfo);
+    const pred = await runPrediction(ev);
+    if (!pred) return;
+
+    currentRawLevel = pred.level;
+    currentStrainCurve = pred.strainCurve;
+    if (levelDisplay) levelDisplay.textContent = formatLevel(currentRawLevel);
+    updateGraph();
+
+    const readMs = fetchMs + parseMs;
+    setDebugText(`read ${readMs.toFixed(1)}ms | model ${pred.modelMs.toFixed(1)}ms | ${ev.nEv.toLocaleString()} ev`);
+  } catch (err) {
+    console.error("[O2Jam Predictor] Error processing beatmap:", err);
+    setDebugText("error reading map");
+  }
+}
+
+// ── 6. Tosu WebSocket Stream (V2) ──────────────────────────────────────────
+function connectToTosu() {
+  const ws = new WebSocket(`ws://${getHost()}/websocket/v2?l=${encodeURI(getCounterFolderName())}`);
 
   ws.onopen = () => {
-    updateStatus("Connected to Tosu", "idle");
+    setDebugText(ortSession ? "connected" : "loading model...");
   };
 
   ws.onmessage = (event) => {
@@ -481,27 +494,37 @@ function connectToTosu() {
       const bm = data?.beatmap;
       if (!bm) return;
 
-      // Update Song Title if present
-      const title = bm?.title || "";
-      const version = bm?.version || "";
-      if (title || version) {
-        currentSongTitle = version ? `${title} [${version}]` : title;
-        if (songTitleEl) songTitleEl.textContent = currentSongTitle;
-        if (songInfoEl) {
-          songInfoEl.style.display = settings.showSongTitle && currentSongTitle ? "block" : "none";
+      // Update live playhead progress shading on graph (throttled ~4 fps)
+      const isPlaying = Number(data?.state?.number ?? data?.status?.number ?? 0) === 2;
+      const liveMs = Number(bm?.time?.live ?? 0);
+      const lastObjMs = Number(bm?.time?.lastObject ?? 0);
+      const nextProgress = isPlaying && lastObjMs > 0 ? Math.min(1, Math.max(0, liveMs / lastObjMs)) : 0;
+      if (Math.abs(nextProgress - liveProgress) > 0.002) {
+        liveProgress = nextProgress;
+        const now = performance.now();
+        if (settings.graphMode !== "off" && now - lastGraphDraw >= 250) {
+          lastGraphDraw = now;
+          updateGraph();
         }
       }
 
-      // Check map / rate changes
+      // Update scrolling title if changed
+      const title = bm?.title || "";
+      const version = bm?.version || "";
+      const nextTitle = version ? `${title} [${version}]` : title;
+      if (nextTitle !== currentSongTitle) {
+        currentSongTitle = nextTitle;
+        updateTitleMarquee();
+      }
+
+      // Check map / rate change
       const md5 = (bm?.checksum || bm?.md5 || "").toLowerCase();
       const id = bm?.id || 0;
       const rateInfo = extractRateAndMods(data);
-      const processKey = `${md5 || id}:${title}:${version}@${rateInfo.rate.toFixed(2)}`;
-
-      if (processKey !== lastProcessedKey) {
-        lastProcessedKey = processKey;
-        currentRateInfo = rateInfo;
-        processCurrentBeatmap();
+      const key = `${md5 || id}:${title}:${version}@${rateInfo.rate.toFixed(2)}`;
+      if (key !== lastProcessedKey) {
+        lastProcessedKey = key;
+        scheduleBeatmap(rateInfo);
       }
     } catch (err) {
       console.error("[O2Jam Predictor] Error handling WS message:", err);
@@ -509,25 +532,20 @@ function connectToTosu() {
   };
 
   ws.onclose = () => {
-    updateStatus("Tosu disconnected", "warning");
+    setDebugText("tosu disconnected");
     setTimeout(connectToTosu, 1500);
   };
 
-  ws.onerror = () => {
-    ws.close();
-  };
+  ws.onerror = () => ws.close();
 }
 
-// ── 9. Bootstrap ───────────────────────────────────────────────────────────
+// ── 7. Bootstrap ───────────────────────────────────────────────────────────
 async function main() {
   await loadInitialDefaults();
   connectCommandsSocket();
   await initONNX();
   connectToTosu();
-
-  window.addEventListener("focus", () => {
-    requestSettings();
-  });
+  window.addEventListener("focus", () => requestSettings());
 }
 
 main();
