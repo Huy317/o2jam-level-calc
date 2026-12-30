@@ -91,7 +91,7 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 | **Private Only (`priority 0`)** | 2,349 | **4.78** | **7.10** | **0.9822** | **3.17** | **10.72** |
 | **All Charts (incl. O2EZ)** | 4,191 | **4.81** | **7.03** | **0.9823** | **3.29** | **10.58** |
 
-*Comparison context:* Previous Release (20ms grid / legacy v5) scored **5.19** Canonical MAE / **7.70** RMSE / `R=0.9785` / P50 **3.57** / P90 **11.17** on its single 15% split (`n=613`, ~5% title overlap). `b=1` fp32 vs `b=16` AMP OOF difference across all 4,191 charts: mean **`0.015`**, P90 **`0.032`**, max **`0.111`** levels.
+*Comparison context:* Previous Release (20ms grid / legacy v5) scored **5.19** Canonical MAE / **7.70** RMSE / `R=0.9785` / P50 **3.57** / P90 **11.17** on its single 15% split (`n=613`, ~5% title overlap). `b=1` fp32 vs `b=16` AMP OOF difference across all 4,191 charts: mean **`0.015`**, P90 **`0.032`**, max **`0.111`** levels. Cross-server human rating disagreement on identical charts (measured in `V2.2.0`): `0.53` MAE Private vs DMJAM, `1.14` MAE Private vs NSJAM, `3.13` MAE NSJAM vs O2EZ.
 
 ### Apples-to-Apples on Exact Same Held-Out Previous Release Val Charts
 | Subset | Model | MAE | RMSE | P50 | P90 | $R$ |
@@ -105,13 +105,13 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 
 ### Canonical 5-Fold OOF Breakdowns
 - **By tier (`MAE` / `Bias`):** Lv. 1–20 **`2.28`** (`+1.73`), Lv. 20–45 **`3.55`** (`+1.23`), Lv. 45–70 **`3.86`** (`+0.51`), Lv. 70–95 **`3.63`** (`+0.34`), Lv. 95–120 **`7.72`** (`+0.50`), Lv. 120–150 **`9.40`** (`-2.83`), Lv. 150–185 **`6.11`** (`-3.03`).
-- **By LN ratio (`MAE` / `Bias`):** Pure Rice `<5%` **`3.21`** (`+0.29`), Low `5–25%` **`3.37`** (`+0.07`), Mid `25–60%` **`4.80`** (`-0.18`), Heavy `60–85%` **`5.30`** (`+0.26`), Full `≥85%` **`5.19`** (`-0.09`).
+- **By LN ratio (`MAE` / `Bias`):** Pure Rice `<5%` **`3.21`** (`+0.29`, `n=153`, median `Lv. 20`), Low `5–25%` **`3.37`** (`+0.07`), Mid `25–60%` **`4.80`** (`-0.18`), Heavy `60–85%` **`5.30`** (`+0.26`), Full `≥85%` **`5.19`** (`-0.09`).
 - **By duration (`MAE` / `Bias`):** Short `<90s` **`5.25`** (`+2.95`), Medium `90–150s` **`5.05`** (`+0.83`), Long `150–240s` **`4.30`** (`-0.83`), Marathon `≥240s` **`4.67`** (`-2.13`).
 - **Notable charts (unpadded `b=1` OOF):** `POSSESSION` (Lv. 137) → **`117.7`** (`-19.3`); `Oshama Scramble! (Cranky Remix)` (Lv. 148) → **`138.5`** (`-9.5`); `Chronos no Mori` (Lv. 85 manip, old Lv. 139) → **`127.5`**.
 
 ### Distilled ONNX Artifact (`data/model_v3.onnx`, gitignored)
 - **Size:** `6.19 MB` (symmetric dual-pass opset 16)
-- **Student vs. 5-fold ensemble (`n=4,191`):** MAE diff `0.882`, **`R = 0.99946`**, P90 diff `1.858`
+- **Student vs. 5-fold ensemble (`n=4,191`, in-sample):** MAE diff `0.882`, **`R = 0.99946`**, P90 diff `1.858` (the 5-fold OOF metrics above serve as the held-out accuracy proxy since the distilled student trains on 100% of charts)
 - **PyTorch-vs-ONNX parity:** `max_diff = 3.05e-05`
 - **Mirror symmetry (100 random charts):** `max_diff = 7.63e-06`
 - **CPU latency (100 random charts, avg `N_ev=1,738`):** median **`44.9 ms`**, P90 **`83.4 ms`**
@@ -119,7 +119,6 @@ These rules reflect community 7K O2Jam charting conventions confirmed directly f
 
 ---
 
-## 5. Known Limitations & Next Phases
+## 5. Known Limitations
 - **Lv. 95–150 variance:** Still the hardest tier (MAE `7.7–9.4`), driven by denser subjective ratings, sparse consensus, and boss-ending charts (e.g., `POSSESSION`) where overall averaging pulls down short extreme walls.
 - **Manipulation / `anmitsu`:** Cheeseable patterns like `Chronos no Mori` remain intentionally unmodeled.
-- **Next:** Build the private local tosu-backed user-rating tool inside gitignored `private/` (`data/user_ratings/` + per-rater calibration).
